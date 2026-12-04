@@ -1,0 +1,15 @@
+{
+  "packages": {
+    "elpaudio-mini-git": {
+      "type": "vcs"
+    },
+    "freeturn-desktop-git": {
+      "type": "vcs"
+    },
+    "horizon-atlas-bin": {
+      "type": "github-release",
+      "repo": "nezbut/horizon-atlas",
+      "tag_prefix": "launcher@"
+    }
+  }
+}

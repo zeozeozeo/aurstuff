@@ -1,0 +1,4 @@
+.aur/
+packages/*/src/
+packages/*/pkg/
+packages/*/*.pkg.tar.zst

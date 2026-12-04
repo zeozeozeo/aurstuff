@@ -1,0 +1,65 @@
+name: AUR autoupdate
+
+on:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aur-autoupdate
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    env:
+      REPO: ${{ github.repository }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Prepare container
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          [[ -n $AUR_SSH_PRIVATE_KEY ]] || { echo "AUR_SSH_PRIVATE_KEY secret is missing" >&2; exit 1; }
+          pacman -Syu --noconfirm --needed archlinux-keyring
+          pacman -S --noconfirm --needed git openssh jq curl
+          useradd -m builder
+          install -d -m 700 -o builder -g builder /home/builder/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > /home/builder/.ssh/aur
+          chown builder:builder /home/builder/.ssh/aur
+          chmod 600 /home/builder/.ssh/aur
+          ssh-keyscan -t rsa,ed25519 aur.archlinux.org > /home/builder/.ssh/known_hosts 2>/dev/null
+          chown builder:builder /home/builder/.ssh/known_hosts
+          chmod 644 /home/builder/.ssh/known_hosts
+
+      - name: Checkout
+        run: |
+          git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" /w
+          chown -R builder:builder /w
+
+      - name: Update packages and push to AUR
+        run: su - builder -c 'cd /w && PUSH=1 ./scripts/update-all.sh'
+
+      - name: Commit updated package copies
+        run: |
+          cd /w
+          git config --global --add safe.directory /w
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A packages
+          if git diff --cached --quiet; then
+            echo "No package changes to commit."
+            exit 0
+          fi
+          summary=$(git diff --cached --name-only -- packages | cut -d/ -f2 | sort -u | paste -sd, -)
+          git commit -q -m "chore: update ${summary}"
+          git push -q origin HEAD
